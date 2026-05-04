@@ -8,15 +8,20 @@ API REST desarrollada con **Spring Boot 4.0.6** y **Java 25** para la gestión d
 
 ## 2. Stack Tecnológico
 
-| Tecnología | Versión | Uso |
-|---|---|---|
-| Java | 25 | Lenguaje base |
-| Spring Boot | 4.0.6 | Framework principal |
-| Spring Data JPA | - | Persistencia |
-| Spring Validation | - | Validación de entrada |
-| PostgreSQL | - | Base de datos |
-| Lombok | - | Reducción de boilerplate |
-| Jackson | - | Serialización JSON |
+| Tecnología | Versión | Scope | Uso |
+|---|---|---|---|
+| Java | 25 | - | Lenguaje base |
+| Spring Boot | 4.0.6 | - | Framework principal |
+| Spring Web MVC | managed by Boot | compile | Capa REST (controllers, serialización HTTP) |
+| Spring Data JPA | managed by Boot | compile | Persistencia y acceso a datos |
+| Spring Validation | managed by Boot | compile | Validación de requests con `@Valid` |
+| Hibernate | managed by Boot | compile | Implementación JPA (ORM) |
+| Jackson | managed by Boot | compile | Serialización/deserialización JSON |
+| PostgreSQL Driver | managed by Boot | runtime | Conexión a base de datos PostgreSQL |
+| Lombok | managed by Boot | compile (APT) | Reducción de boilerplate (getters, constructores, etc.) |
+| Spring Boot DevTools | managed by Boot | runtime | Recarga automática en desarrollo |
+| Spring Boot Test (JPA) | managed by Boot | test | Tests de integración con JPA |
+| Spring Boot Test (Web) | managed by Boot | test | Tests de capa web (MockMvc) |
 
 ---
 
@@ -34,12 +39,14 @@ Controller  →  Service  →  Repository  →  Base de datos
 
 | Capa | Paquete | Responsabilidad |
 |---|---|---|
-| Controller | `controller` | Expone endpoints REST, mapeo DTO ↔ Entity |
-| Service | `service` | Lógica de negocio |
+| Controller | `controller` | Expone endpoints REST, recibe DTOs, devuelve respuestas HTTP |
+| Service | `service` | Lógica de negocio, resolución de entidades, construcción de agregados |
 | Repository | `repo` | Acceso a datos via JPA |
 | Model | `model` | Entidades JPA |
 | DTO | `dto` | Objetos de transferencia de datos |
 | Exception | `exception` | Manejo centralizado de errores |
+
+> Los controllers solo conocen su propio service. La lógica de resolución de entidades (buscar Student por ID, buscar Course por ID) vive en `EnrollmentServiceImpl`, no en el controller.
 
 ---
 
@@ -48,7 +55,7 @@ Controller  →  Service  →  Repository  →  Base de datos
 ### Diagrama de relaciones
 
 ```
-Student  1 ──< Enrollment >── EnrollmentDetail >── Course
+https://drive.google.com/file/d/1zRc3xoRfS25Y31q0BddEpfQoczw3b204/view?usp=sharing
 ```
 
 ### Entidades
@@ -74,7 +81,7 @@ Student  1 ──< Enrollment >── EnrollmentDetail >── Course
 | Campo | Tipo | Restricciones |
 |---|---|---|
 | Id | Long | PK, auto-generado |
-| enrollmentDate | LocalDate | - |
+| enrollmentDate | LocalDateTime | default: fecha y hora actual (`LocalDateTime.now()`) |
 | student | Student | ManyToOne, FK: fk_ingress_provider |
 | details | List\<EnrollmentDetail\> | OneToMany, cascade ALL |
 | state | boolean | NOT NULL |
@@ -82,8 +89,8 @@ Student  1 ──< Enrollment >── EnrollmentDetail >── Course
 #### `EnrollmentDetail`
 | Campo | Tipo | Restricciones |
 |---|---|---|
-| enrollment | Enrollment | PK compuesta (@IdClass) |
-| course | Course | PK compuesta (@IdClass) |
+| enrollment | Enrollment | PK compuesta (`EnrollmentDetailPK`) |
+| course | Course | PK compuesta (`EnrollmentDetailPK`) |
 | classRoom | String | - |
 
 > `EnrollmentDetail` usa clave primaria compuesta (`EnrollmentDetailPK`) formada por `enrollment_id` + `course_id`.
@@ -113,7 +120,14 @@ ICRUD<T, ID>
 | `findById(ID)` | Retorna entidad o lanza `ModelNotFoundException` |
 | `delete(ID)` | Verifica existencia y elimina, o lanza `ModelNotFoundException` |
 
-> `EnrollmentService` no extiende `CRUDImpl` — solo expone `save()` directamente ya que la matrícula tiene lógica de relaciones más compleja.
+### `EnrollmentService`
+
+No extiende `CRUDImpl` — implementa su propia lógica por la complejidad de relaciones:
+
+| Método | Comportamiento |
+|---|---|
+| `save(EnrollmentDTO)` | Resuelve estudiante y cursos por ID, construye la entidad y persiste con sus detalles en cascada |
+| `getCourseStudentMap()` | Retorna `Map<String, List<String>>` con cursos y sus estudiantes usando programación funcional |
 
 ---
 
@@ -146,12 +160,11 @@ Implementados como **Java Records** (inmutables). Separan la API pública del mo
 ```json
 {
   "idEnrollment": 1,
-  "enrollmentDate": "2026-04-25",
+  "enrollmentDate": "2026-05-03T10:00:00",
   "studentId": 1,
   "state": true,
   "details": [
     {
-      "enrollmentId": 1,
       "courseId": 2,
       "classRoom": "A-101"
     }
@@ -159,10 +172,11 @@ Implementados como **Java Records** (inmutables). Separan la API pública del mo
 }
 ```
 
+> `enrollmentDate` es opcional en el request. Si se omite, se asigna `LocalDateTime.now()` automáticamente.
+
 ### `EnrollmentDetailDTO`
 ```json
 {
-  "enrollmentId": 1,
   "courseId": 2,
   "classRoom": "A-101"
 }
@@ -179,6 +193,7 @@ Implementados como **Java Records** (inmutables). Separan la API pública del mo
 | Método | Endpoint | Body | Respuesta | Descripción |
 |---|---|---|---|---|
 | GET | `/students` | — | `200 List<StudentDTO>` | Lista todos |
+| GET | `/students/sorted-by-age` | — | `200 List<StudentDTO>` | Lista ordenados por edad DESC |
 | GET | `/students/{id}` | — | `200 StudentDTO` | Busca por ID |
 | POST | `/students` | `StudentDTO` | `201 StudentDTO` | Crea estudiante |
 | PUT | `/students/{id}` | `StudentDTO` | `200 StudentDTO` | Actualiza |
@@ -199,6 +214,7 @@ Implementados como **Java Records** (inmutables). Separan la API pública del mo
 | Método | Endpoint | Body | Respuesta | Descripción |
 |---|---|---|---|---|
 | POST | `/enrollments` | `EnrollmentDTO` | `201 EnrollmentDTO` | Crea matrícula con detalles |
+| GET | `/enrollments/courses-students` | — | `200 Map<String, List<String>>` | Cursos y sus estudiantes matriculados |
 
 ---
 
@@ -243,7 +259,7 @@ Centralizado en `GlobalErrorHandler` (`@RestControllerAdvice`):
 ### EnrollmentDTO
 | Campo | Validación |
 |---|---|
-| `enrollmentDate` | `@NotNull` |
+| `enrollmentDate` | opcional — si no se envía, toma `LocalDateTime.now()` |
 | `studentId` | `@NotNull` |
 | `details` | `@NotNull`, `@NotEmpty` (al menos un curso) |
 | `state` | `@NotNull` |
@@ -251,53 +267,120 @@ Centralizado en `GlobalErrorHandler` (`@RestControllerAdvice`):
 ### EnrollmentDetailDTO
 | Campo | Validación |
 |---|---|
-| `enrollmentId` | `@NotNull` |
+| `enrollmentId` | sin validación (se ignora en el request, se resuelve del padre) |
 | `courseId` | `@NotNull` |
 | `classRoom` | `@NotBlank` |
 
 ---
 
-## 10. Ejemplos cURL
+## 10. Ejemplos CURL
 
-### Crear Student
+> Orden recomendado para probar: crear cursos → crear estudiantes → registrar matrículas → consultar mapa.
+
+### Students
+
 ```bash
+# Listar todos
+curl -X GET http://localhost:8080/students
+
+# Listar ordenados por edad descendente
+curl -X GET http://localhost:8080/students/sorted-by-age
+
+# Buscar por ID
+curl -X GET http://localhost:8080/students/1
+
+# Crear
 curl -X POST http://localhost:8080/students \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "Juan",
-    "lastName": "Perez",
+    "name": "Jaime",
+    "lastName": "Medina",
     "document": "12345678",
-    "age": 20
+    "age": 22
   }'
+
+# Actualizar
+curl -X PUT http://localhost:8080/students/1 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Jaime",
+    "lastName": "Medina",
+    "document": "12345678",
+    "age": 25
+  }'
+
+# Eliminar
+curl -X DELETE http://localhost:8080/students/1
 ```
 
-### Crear Course
+### Courses
+
 ```bash
+# Listar todos
+curl -X GET http://localhost:8080/courses
+
+# Buscar por ID
+curl -X GET http://localhost:8080/courses/1
+
+# Crear
 curl -X POST http://localhost:8080/courses \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "Matematicas",
-    "acronym": "MAT101",
+    "name": "Programación",
+    "acronym": "PROG",
     "state": true
   }'
+
+# Actualizar
+curl -X PUT http://localhost:8080/courses/1 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Programación Avanzada",
+    "acronym": "PROG",
+    "state": true
+  }'
+
+# Eliminar
+curl -X DELETE http://localhost:8080/courses/1
 ```
 
-### Crear Enrollment
+### Enrollments
+
 ```bash
+# Registrar matrícula con fecha explícita
 curl -X POST http://localhost:8080/enrollments \
   -H "Content-Type: application/json" \
   -d '{
-    "enrollmentDate": "2026-04-25",
+    "enrollmentDate": "2026-05-03T10:00:00",
     "studentId": 1,
-    "state": true,
     "details": [
-      {
-        "enrollmentId": null,
-        "courseId": 1,
-        "classRoom": "A-101"
-      }
-    ]
+      { "courseId": 1, "classRoom": "Aula A" },
+      { "courseId": 2, "classRoom": "Aula B" }
+    ],
+    "state": true
   }'
+
+# Registrar matrícula sin fecha (usa fecha de hoy automáticamente)
+curl -X POST http://localhost:8080/enrollments \
+  -H "Content-Type: application/json" \
+  -d '{
+    "studentId": 1,
+    "details": [
+      { "courseId": 1, "classRoom": "Aula A" }
+    ],
+    "state": true
+  }'
+
+# Consultar mapa de cursos y sus estudiantes matriculados
+curl -X GET http://localhost:8080/enrollments/courses-students
+```
+
+#### Ejemplo de respuesta `GET /enrollments/courses-students`
+```json
+{
+  "Programación": ["Jaime Medina"],
+  "Base de Datos": ["Mito X", "Code Y"]
+}
 ```
 
 ---
@@ -340,5 +423,5 @@ pe.edu.academiabackend
         ├── CRUDImpl.java
         ├── StudentServiceImpl.java
         ├── CourseServiceImpl.java
-        └── EnrollmentService.java
+        └── EnrollmentServiceImpl.java
 ```

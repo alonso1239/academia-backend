@@ -9,6 +9,7 @@ import pe.edu.academiabackend.dto.StudentDTO;
 import pe.edu.academiabackend.model.Student;
 import pe.edu.academiabackend.service.IStudentService;
 
+import java.util.Comparator;
 import java.util.List;
 
 @RestController
@@ -45,6 +46,15 @@ public class StudentController {
     public ResponseEntity<Void> delete(@PathVariable Long id) throws Exception {
         service.delete(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/sorted-by-age")
+    public ResponseEntity<List<StudentDTO>> findAllSortedByAge() throws Exception {
+        List<StudentDTO> result = service.findAll().stream()
+                .sorted(Comparator.comparingInt(Student::getAge).reversed())
+                .map(this::toDTO)
+                .toList();
+        return ResponseEntity.ok(result);
     }
 
     private StudentDTO toDTO(Student s) {

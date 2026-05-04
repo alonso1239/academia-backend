@@ -18,9 +18,7 @@ public abstract class CRUDImpl<T, ID> implements ICRUD<T, ID> {
     @Override
     public T update(ID id, T t) throws Exception {
 
-        String className = t.getClass().getSimpleName();
-
-        String methodName = "setId" + className;
+        String methodName = "setId";
         Method setIdMethod = t.getClass().getMethod(methodName, id.getClass());
         setIdMethod.invoke(t, id);
 
